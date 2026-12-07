@@ -139,3 +139,18 @@ test('distinct repositories share a bounded queue and duplicate scans share the 
     allowDownload(); await Promise.allSettled(requests); Semaphore.prototype.acquire = originalAcquire;
   }
 });
+
+test('dependency checks time out and do not start further queued work', async () => {
+  const started = [];
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  await assert.rejects(depsRoute.scanDependencies(Array.from({ length: 20 }, (_, i) => i), async i => {
+    started.push(i);
+    await pending;
+    return i;
+  }, 20), error => error.status === 504 && /timed out/.test(error.message));
+  assert.equal(started.length, 6);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(started.length, 6);
+});

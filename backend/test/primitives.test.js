@@ -26,3 +26,19 @@ test('semaphore bounds active work and rejects a full queue', async () => {
   assert.equal(typeof release, 'function');
   release();
 });
+
+test('cancelling a queued waiter frees capacity without losing a permit', async () => {
+  const semaphore = new Semaphore(1, 1);
+  const first = await semaphore.acquire();
+  const controller = new AbortController();
+  const cancelled = semaphore.acquire({ signal: controller.signal });
+  controller.abort();
+  assert.equal(await cancelled, null);
+  const next = semaphore.acquire();
+  first();
+  const release = await next;
+  assert.equal(semaphore.active, 1);
+  release();
+  assert.equal(semaphore.active, 0);
+  assert.equal(await semaphore.acquire({ signal: controller.signal }), null);
+});

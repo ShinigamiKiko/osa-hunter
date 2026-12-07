@@ -129,7 +129,7 @@ function renderDepDetail(scan){
   const rootChips = ['CRITICAL','HIGH','MEDIUM','LOW','UNKNOWN'].filter(sv=>rootCnt[sv])
     .map(sv=>`<span class="sev ${sv}">${rootCnt[sv]} ${sv}</span>`).join('');
 
-  const chipsHtml = scan.complete === false ? '<span class="sev UNKNOWN">RESCAN REQUIRED</span>'
+  const chipsHtml = scan.complete === false ? `<span class="sev UNKNOWN">RESCAN REQUIRED</span>${chips || rootChips}`
     : chips||rootChips||`<span class="sev NONE">${icon('check')} CLEAN</span>`;
   const exportBtn      =(typeof exportBtnHtml==='function')?exportBtnHtml('dep','__DEP_SCAN__'):'';
 

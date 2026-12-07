@@ -35,9 +35,8 @@ function buildDepReportHtml(scan, { osaPngB64 = '' } = {}) {
     meta: `Scanned: ${date} · ${deps.length} dependencies${desc ? ' · ' + desc : ''}`,
   });
 
-  const chips  = scan.complete === false
-    ? '<div class="chips"><div class="chip">Scan incomplete — rescan required</div></div>'
-    : buildChips(counts, kevHits, pocHits, extraChip);
+  const notice = scan.complete === false ? '<div class="chip">Scan incomplete — rescan required</div>' : '';
+  const chips  = buildChips(counts, kevHits, pocHits, notice + extraChip);
   const alerts = buildAlerts(kevHits, pocHits, scan.toxic);
 
   const vulnDeps = deps.filter(d => (d.vulns||[]).length > 0);

@@ -95,7 +95,8 @@ function feedRepositoryIdentity(entry) {
   // The feed also uses exact GitHub owner/repo names with links to advisory
   // pages (e.g. bufbuild/buf). Only this qualified shape implies GitHub;
   // package URLs and explicit repositories on other hosts keep their identity.
-  if (!packageIdentity(entry.commit_link) && /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(entry.name))
+  if (![entry.commit_link, entry.PURL, entry['PURL-link']].some(packageIdentity)
+      && /^[a-z0-9_.-]+\/[a-z0-9_.-]+$/i.test(entry.name))
     return repositoryIdentity(`https://github.com/${entry.name}`);
   return null;
 }
@@ -127,8 +128,8 @@ async function packageRepository(name, ecosystem, version) {
       url = `https://rubygems.org/api/v1/gems/${enc}.json`;
       select = data => [data.source_code_uri];
     } else return { repo: null };
-    const release = await repositoryLookups.acquire();
-    if (!release) return { error: new Error('Package repository lookup queue is full') };
+    const release = await repositoryLookups.acquire({ signal: AbortSignal.timeout(15000) });
+    if (!release) return { error: new Error('Package repository lookup queue is full or timed out') };
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(15000),
         headers: { 'User-Agent': 'OSAHunter/1.0', Accept: 'application/json' } });

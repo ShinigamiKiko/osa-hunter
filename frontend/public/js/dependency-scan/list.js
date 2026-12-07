@@ -41,7 +41,7 @@ async function renderDepList(){
             (dependencyVulnerabilityCount || legacyVulnerabilityCount);
           const hasVulnerabilities = vulnerabilityCount>0 || Number(_sum.withVulns||0)>0;
           const vulnCell  = s.complete === false
-            ? '<span class="sev UNKNOWN">RESCAN REQUIRED</span>'
+            ? `<span class="sev UNKNOWN">RESCAN REQUIRED</span> ${pills}`
             : !hasVulnerabilities
             ? `<span class="row-clean">${icon('check')} clean</span>`
             : (pills||`<span class="row-count">${vulnerabilityCount||'?'}</span>`);

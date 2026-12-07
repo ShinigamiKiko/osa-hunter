@@ -106,6 +106,10 @@ Sensitive authorization headers and cookies are never included in request logs.
 container healthcheck. Long-running Trivy and Grype operations are limited by
 `TRIVY_CONCURRENCY`/`GRYPE_CONCURRENCY` and their queue-size settings. External
 HTTP calls use `HTTP_TIMEOUT_MS` and `HTTP_CONCURRENCY` as shared defaults.
+Composer dependency enrichment runs up to `COMPOSER_ENRICH_CONCURRENCY`
+packages in parallel across all scans (default 4). Up to
+`COMPOSER_ENRICH_QUEUE_SIZE` package checks can wait (default 256); when the
+queue is full the scan returns HTTP `503` and can be retried.
 
 `TRIVY_QUEUE_SIZE` and `GRYPE_QUEUE_SIZE` limit waiting scan requests. A full
 queue returns HTTP `503`; the per-client rate limits return HTTP `429`. The

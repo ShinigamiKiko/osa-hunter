@@ -12,6 +12,30 @@ const DEPSDEV_URL     = 'https://api.deps.dev/v3alpha';
 const DEPSDEV_SYSTEMS = new Set(['NPM','GO','PYPI','CARGO','MAVEN','NUGET']);
 const SYSTEM_TO_OSV   = { NPM:'npm', GO:'Go', PYPI:'PyPI', CARGO:'crates.io', MAVEN:'Maven', NUGET:'NuGet' };
 const NEEDS_V_PREFIX  = new Set(['GO']);
+const DEPENDENCY_SCAN_TIMEOUT_MS = 480_000;
+
+async function scanDependencies(deps, query, timeoutMs = DEPENDENCY_SCAN_TIMEOUT_MS) {
+  const controller = new AbortController();
+  const timeoutError = new ScanError(504, 'Dependency scan timed out before all packages could be checked. Please retry.');
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => { controller.abort(timeoutError); reject(timeoutError); }, timeoutMs);
+  });
+  try {
+    return await Promise.race([
+      pLimit(deps, 6, async dep => {
+        controller.signal.throwIfAborted();
+        const result = await query(dep);
+        controller.signal.throwIfAborted();
+        return result;
+      }),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
 
 function normalizeVersion(ver, sys) {
   if (!ver) return ver;
@@ -111,25 +135,16 @@ router.post('/depscan', rateLimit(scanLimiter), async (req, res) => {
   }
   console.log(`[depscan] ${deps.length} deps for ${pkg}@${resolvedVersion}`);
 
-  const scannedDeps = [];
-  await pLimit(deps, 6, async (dep) => {
+  const root = { name: pkg, system: sys, version: resolvedVersion };
+  const [scannedRoot, ...orderedDeps] = await scanDependencies([root, ...deps], async (dep) => {
     const depEco = SYSTEM_TO_OSV[dep.system] || osvEco;
     const [vulns, toxic] = await Promise.all([
       osvQuery(dep.name, depEco, dep.version),
       checkToxic(dep.name, { ecosystem: depEco, version: dep.version }),
     ]);
-    scannedDeps.push({ ...dep, vulns, toxic });
+    return { ...dep, vulns, toxic };
   });
-
-  const [rootVulns, rootToxic] = await Promise.all([
-    osvQuery(pkg, osvEco, resolvedVersion),
-    checkToxic(pkg, { ecosystem: osvEco, version: resolvedVersion }),
-  ]);
-
-  const orderedDeps = deps.map(d =>
-    scannedDeps.find(s => s.name === d.name && s.version === d.version && s.system === d.system)
-    || { ...d, vulns: [], toxic: { found: false } }
-  );
+  const { vulns: rootVulns, toxic: rootToxic } = scannedRoot;
 
   const allCVEs = [...new Set([...extractCVEs(rootVulns), ...orderedDeps.flatMap(d => extractCVEs(d.vulns))])];
   console.log(`[depscan] enriching ${allCVEs.length} unique CVEs`);
@@ -193,3 +208,4 @@ router.post('/depscan', rateLimit(scanLimiter), async (req, res) => {
 });
 
 module.exports = router;
+module.exports.scanDependencies = scanDependencies;

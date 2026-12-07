@@ -24,8 +24,8 @@ const payload = { type: 'sast', params: { scanData: { repo: 'fixture', complete:
 async function withServer(fn) {
   const app = express(); app.use(express.json()); app.use('/api', route);
   const server = app.listen(0, '127.0.0.1'); await new Promise(resolve => server.once('listening', resolve));
-  const post = () => fetch(`http://127.0.0.1:${server.address().port}/api/export/pdf`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+  const post = signal => fetch(`http://127.0.0.1:${server.address().port}/api/export/pdf`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal,
   });
   try { await fn(post); }
   finally { held = false; unlock?.(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
@@ -54,5 +54,26 @@ test('a failed Chromium launch releases its slot so the next export can succeed'
     assert.equal((await post()).status, 500);
     failLaunch = false;
     assert.equal((await post()).status, 200);
+  });
+});
+
+test('disconnecting a queued PDF client makes room for another request', async () => {
+  active = 0; launches = 0; held = true;
+  await withServer(async post => {
+    const first = post();
+    while (!unlock || active !== 1) await new Promise(resolve => setTimeout(resolve, 5));
+    const controller = new AbortController();
+    const disconnected = post(controller.signal).catch(error => error);
+    const queued = post();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    controller.abort();
+    await disconnected;
+    await new Promise(resolve => setTimeout(resolve, 50));
+    const replacement = post();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    held = false; unlock();
+    const responses = await Promise.all([first, queued, replacement]);
+    assert.deepEqual(responses.map(r => r.status), [200, 200, 200]);
+    assert.equal(launches, 3);
   });
 });

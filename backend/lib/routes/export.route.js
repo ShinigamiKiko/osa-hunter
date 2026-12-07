@@ -64,7 +64,7 @@ async function enrichTrivyVulns(trivyResult) {
   const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
   enrichedVulns.forEach(v => {
     const s = String(v.Severity || 'UNKNOWN').toUpperCase();
-    if (s in counts) counts[s]++;
+    counts[Object.hasOwn(counts, s) ? s : 'UNKNOWN']++;
   });
 
   return { vulns: enrichedVulns, counts };
@@ -162,8 +162,14 @@ router.post('/export/pdf', rateLimit(scanLimiter), async (req, res) => {
     return res.status(500).json({ error: 'Failed to build report: ' + e.message });
   }
 
-  const release = await pdfSemaphore.acquire();
+  const queueAbort = new AbortController();
+  const onClose = () => queueAbort.abort();
+  res.once('close', onClose);
+  if (res.destroyed) queueAbort.abort();
+  const release = await pdfSemaphore.acquire({ signal: queueAbort.signal });
+  res.removeListener('close', onClose);
   if (!release) {
+    if (res.destroyed) return;
     res.setHeader('Retry-After', '30');
     return res.status(503).json({ error: 'PDF export queue is full. Please retry shortly.' });
   }

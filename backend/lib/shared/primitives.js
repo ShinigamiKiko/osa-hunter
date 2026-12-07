@@ -25,7 +25,7 @@ async function pLimit(items, concurrency, fn) {
   async function worker() {
     while (idx < items.length) {
       const i = idx++;
-      results[i] = await fn(items[i]);
+      results[i] = await fn(items[i], i);
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
@@ -62,13 +62,27 @@ class Semaphore {
     this.queue = [];
   }
 
-  acquire() {
+  acquire({ signal } = {}) {
+    if (signal?.aborted) return Promise.resolve(null);
     if (this.active < this.limit) {
       this.active++;
       return Promise.resolve(() => this.release());
     }
     if (this.queue.length >= this.maxQueue) return Promise.resolve(null);
-    return new Promise(resolve => this.queue.push(resolve));
+    return new Promise(resolve => {
+      const waiter = release => {
+        signal?.removeEventListener('abort', cancel);
+        resolve(release);
+      };
+      const cancel = () => {
+        const index = this.queue.indexOf(waiter);
+        if (index !== -1) this.queue.splice(index, 1);
+        signal?.removeEventListener('abort', cancel);
+        resolve(null);
+      };
+      this.queue.push(waiter);
+      signal?.addEventListener('abort', cancel, { once: true });
+    });
   }
 
   release() {

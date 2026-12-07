@@ -13,6 +13,8 @@ const feed = [
   { name: 'makenotion/notion-sdk-js', commit_link: 'https://www.notion.so/help/restrictions' },
   { name: 'bufbuild/buf', commit_link: 'https://buf.build/' },
   { name: 'other-host/only', commit_link: 'https://gitlab.com/other-host/only' },
+  { name: 'composer-owner/only', PURL: 'pkg:composer/composer-owner/only', commit_link: 'https://example.test/advisory' },
+  { name: 'composer-owner/linked', 'PURL-link': 'https://packagist.org/packages/composer-owner/linked', commit_link: 'https://example.test/advisory' },
 ];
 let requests;
 global.fetch = async url => {
@@ -63,6 +65,11 @@ test('qualified feed repository names with advisory links still match the exact 
   assert.equal((await checkToxic('makenotion/notion-sdk-js', { repository: 'https://github.com/makenotion/notion-sdk-js' })).found, true);
   for (const repository of ['https://github.com/fork/notion-sdk-js', 'https://gitlab.com/makenotion/notion-sdk-js', 'https://github.com/other-host/only'])
     assert.equal((await checkToxic('pkg', { repository })).found, false, repository);
+});
+test('package identities do not imply an unrelated GitHub repository', async () => {
+  for (const repository of ['https://github.com/composer-owner/only', 'https://github.com/composer-owner/linked'])
+    assert.equal((await checkToxic('unrelated', { repository })).found, false);
+  assert.equal((await checkToxic('composer-owner/only', { ecosystem: 'Packagist' })).found, true);
 });
 test('large dependency batches bound metadata concurrency and share duplicate lookups', async () => {
   let active = 0, peak = 0, calls = 0;

@@ -7,7 +7,11 @@ const {
   fetchCvss,
   fetchPocs,
   enrichVulns,
+  pLimit,
 } = require('../shared');
+const { Semaphore } = require('../shared/primitives');
+const { COMPOSER_ENRICH_CONCURRENCY, COMPOSER_ENRICH_QUEUE_SIZE } = require('../config');
+const enrichSlots = new Semaphore(COMPOSER_ENRICH_CONCURRENCY, COMPOSER_ENRICH_QUEUE_SIZE);
 
 const { osvQueryPackagist, mapVulnForApi, extractCvesFromOsv } = require('./osv');
 
@@ -42,13 +46,28 @@ async function enrichAll({ pkg, resolvedVersion, versionForOsv, nameToVersion, d
   const cisaSet = await getCisaSet();
 
   const rootVersion = resolvedVersion || versionForOsv;
-  const root = await enrichOne(pkg, rootVersion, cisaSet);
+  const directNames = [...directSet].sort();
+  const transitiveNames = [...transitiveSet].sort();
+  const names = [pkg, ...directNames, ...transitiveNames];
+  const controller = new AbortController();
+  let results;
+  try {
+    results = await pLimit(names, COMPOSER_ENRICH_CONCURRENCY, async (name, index) => {
+      controller.signal.throwIfAborted();
+      const release = await enrichSlots.acquire({ signal: controller.signal });
+      if (!release) {
+        controller.signal.throwIfAborted();
+        throw Object.assign(new Error('Composer dependency queue is full. Please retry shortly.'), { status: 503 });
+      }
+      try {
+        controller.signal.throwIfAborted();
+        return await enrichOne(name, index === 0 ? rootVersion : nameToVersion.get(name) || null, cisaSet);
+      } finally { release(); }
+    });
+  } finally { controller.abort(); }
+  const [root, ...deps] = results;
   root._isRoot = true;
-
-  const direct = await Promise.all([...directSet].sort().map(n => enrichOne(n, nameToVersion.get(n) || null, cisaSet)));
-  const transitive = await Promise.all([...transitiveSet].sort().map(n => enrichOne(n, nameToVersion.get(n) || null, cisaSet)));
-
-  return { root, direct, transitive };
+  return { root, direct: deps.slice(0, directNames.length), transitive: deps.slice(directNames.length) };
 }
 
 module.exports = { enrichAll };

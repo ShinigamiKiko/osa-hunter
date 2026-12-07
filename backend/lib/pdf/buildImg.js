@@ -54,8 +54,9 @@ function buildImgReportHtml(scan, { osaPngB64 = '' } = {}) {
     if (!groups.has(pkg)) groups.set(pkg, { vulns:[], topW:0, counts:{CRITICAL:0,HIGH:0,MEDIUM:0,LOW:0,UNKNOWN:0} });
     const g = groups.get(pkg);
     g.vulns.push(v);
-    const s = (v.Severity || v.severity || 'UNKNOWN').toUpperCase();
-    if (s in g.counts) g.counts[s]++;
+    const rawSeverity = String(v.Severity || v.severity || 'UNKNOWN').toUpperCase();
+    const s = Object.hasOwn(g.counts, rawSeverity) ? rawSeverity : 'UNKNOWN';
+    g.counts[s]++;
     g.topW = Math.max(g.topW, SEV_W[s] || 0);
   }
 

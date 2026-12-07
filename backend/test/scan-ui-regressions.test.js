@@ -16,7 +16,7 @@ function ui(stored = {}) {
   ctx.window = ctx; vm.createContext(ctx);
   vm.runInContext('let libScans=[], depScans=[], osScans=[]; let currentDepScan;', ctx);
   const load = file => vm.runInContext(fs.readFileSync(path.join(__dirname, '../../frontend/public/js', file), 'utf8'), ctx, { filename: file });
-  for (const file of ['icons.js', 'icon-renderer.js', 'utils.js', 'ui-image-scan.js', 'ui-gh-scan.js', 'dependency-scan/scan.js',
+  for (const file of ['icons.js', 'icon-renderer.js', 'utils.js', 'enrich.js', 'ui-image-scan.js', 'ui-gh-scan.js', 'dependency-scan/scan.js',
     'dependency-scan/list.js', 'dependency-scan/detail.js', 'ui-scan-history.js']) load(file);
   return { ctx, nodes };
 }
@@ -103,4 +103,30 @@ test('an incomplete SAST scan keeps its findings and names the files Semgrep ski
   assert.ok(!nodes.ghDetailContent.innerHTML.includes('looks clean'));
   const html = reports.buildSastReportHtml(scan);
   assert.match(html, /Incomplete — 2 analysis errors/); assert.ok(!html.includes('</b> Clean'));
+});
+
+test('unrecognized image severity is counted in the PDF package group', () => {
+  const html = reports.buildImgReportHtml({ image: 'fixture', counts: { UNKNOWN: 1 },
+    vulns: [{ PkgName: 'openssl', Severity: 'NEGLIGIBLE' }] });
+  assert.match(html, /<span class="sev UNKNOWN" style="font-size:9px;padding:1px 6px">1<\/span>/);
+});
+test('incomplete dependency reports retain partial severity and exploit counts', () => {
+  const html = reports.buildDepReportHtml({ complete: false, deps: [{ name: 'fixture',
+    vulns: [{ id: 'CVE-2026-1', severity: 'HIGH', inKev: true, pocs: [{ name: 'fixture' }] }] }] });
+  assert.match(html, /Scan incomplete/);
+  assert.match(html, /<b>1<\/b> HIGH/);
+  assert.match(html, /<b>1<\/b> in CISA KEV/);
+  assert.match(html, /<b>1<\/b> with PoC/);
+});
+test('incomplete dependency scans show partial findings alongside the rescan warning', async () => {
+  const { ctx, nodes } = ui();
+  const scan = { package: 'fixture', system: 'NPM', complete: false,
+    summary: { totalDeps: 1 }, deps: [{ name: 'dep', relation: 'DIRECT',
+      vulns: [{ id: 'CVE-2026-1', severity: 'HIGH' }] }] };
+  ctx.scan = scan; vm.runInContext('depScans.push(scan)', ctx);
+  await ctx.renderDepList(); ctx.renderDepDetail(scan);
+  for (const html of [nodes.depListContent.innerHTML, nodes.depDetailContent.innerHTML]) {
+    assert.match(html, /RESCAN REQUIRED/);
+    assert.match(html, /1 HIGH/);
+  }
 });
